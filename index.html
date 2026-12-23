@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>重訓紀錄</title>
+<meta name="claude:search" content="重訓紀錄 app。主畫面分成開始訓練與查詢歷史資料：訓練時記錄每組重量與次數並倒數組間休息；歷史資料用月曆標出有訓練的日子，點項目可看時間軸，以及訓練容量與預估最高肌力（1RM）折線圖。內建依部位分類、附圖示的健身房常見項目。A gym workout log with rest timer, calendar and 1RM charts.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="重訓紀錄">
+<meta name="theme-color" content="#f5f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#282828" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="view"></main>
+<div id="bottom">
+  <section id="dock" aria-label="目前這組" hidden></section>
+</div>
+<dialog id="sheet" autofocus tabindex="-1"></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
