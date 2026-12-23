@@ -247,7 +247,7 @@ const actions = {
   cancel: () => { const was = state.active, t = was.log.at(-1).startAt; commit(c.cancelSet(state)); toast('已取消這組', () => c.putEntry(state, was, t)); },
   discard: () => { const was = state.active; commit(c.discard(state)); toast('已刪除那次訓練', () => (state.active || session(was.id) ? state : { ...state, active: was })); },
   'go-on': () => { ui.goOn = state.active.id; render(); },
-  undo: () => commit(c.undoRest(state)),
+  undo: () => commit(c.undoRest(state, Date.now())),
   resttime: d => {
     const k = c.restClock(state, Date.now()), from = k.over && d.dir > 0 ? k.elapsed : k.target; // 超時後按＋，從現在再休息 15 秒
     commit(c.setRestTarget(state, from + d.dir * 15));

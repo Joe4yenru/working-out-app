@@ -63,6 +63,8 @@ export const updateSet = (state, id, index, patch) =>
 export const addSet = (state, id) => edit(state, s => {
   const { sets } = getExercise(s, id);
   sets.push({ ...(sets.at(-1) ?? { w: 20, r: 10 }) });
+  const l = s.active?.log.at(-1);
+  if (l?.exId === id) delete l.moved;
 });
 
 export function removeSet(state, id, index) {
@@ -79,8 +81,9 @@ export function phase(state) {
   const entry = state.active?.log.at(-1);
   if (!entry) return { kind: 'none', entry: null };
   if (entry.endAt === null) return { kind: 'work', entry };
-  const left = (getExercise(state, entry.exId)?.sets.length ?? 0) - doneCount(state, entry.exId);
-  return { kind: left > 0 ? 'rest' : 'move', entry };
+  const ex = getExercise(state, entry.exId);
+  const more = ex && !ex.hidden && doneCount(state, entry.exId) < ex.sets.length;
+  return { kind: more && !entry.moved ? 'rest' : 'move', entry };
 }
 
 export const doneCount = (state, exId) =>
@@ -95,7 +98,7 @@ export function startSet(state, exId, now) {
   return edit(state, s => {
     s.active ??= { id: newId(now), startedAt: now, log: [] };
     const last = s.active.log.at(-1);
-    if (last) last.restEnd = last.exId === exId ? now : null;
+    if (last) last.restEnd = last.exId === exId && !last.moved ? now : null;
     s.active.log.push({
       exId, name: ex.name, w: plan.w, r: plan.r, planW: plan.w, planR: plan.r,
       startAt: now, endAt: null, restTarget: ex.rest, restEnd: null, ...(ex.assist && { assist: true }),
@@ -116,12 +119,20 @@ export const idle = (state, now) => !!state.active && now - lastEvent(state) > 3
 
 export function startRest(state, now) {
   if (phase(state).kind !== 'work') return state;
-  return edit(state, s => { close(s.active.log.at(-1), now); });
+  return edit(state, s => { 
+    const l = s.active.log.at(-1);
+    close(l, now);
+    if (doneCount(s, l.exId) >= (getExercise(s, l.exId)?.sets.length ?? 0)) l.moved = true; // 項目做完了；之後刪掉其中一組也不會跳回休息倒數
+  });
 }
 
-export function undoRest(state) {
+// 走開一陣子才按「還沒做完」：中間那段不算動作時間，把開始時間往後移
+export function undoRest(state, now) {
   if (!['rest', 'move'].includes(phase(state).kind)) return state;
-  return edit(state, s => { const l = s.active.log.at(-1); l.endAt = null; delete l.est; });
+  return edit(state, s => { const l = s.active.log.at(-1); 
+    if (now - l.endAt > 15000) l.startAt += now - l.endAt;
+    l.endAt = null; delete l.est; delete l.moved;
+  });
 }
 
 export function cancelSet(state) {
@@ -137,7 +148,7 @@ export function cancelSet(state) {
 export const holder = (s, id) => (s.active?.id === id ? s.active : s.sessions.find(x => x.id === id));
 export const findEntry = (state, id, t) => holder(state, id)?.log.find(l => l.startAt === t) ?? null;
 // 每組的休息只到同項目的下一組為止
-export const linkRests = log => log.forEach((l, i) => { const next = log[i + 1]; l.restEnd = next?.exId === l.exId ? l.restEnd ?? next.startAt : null; });
+export const linkRests = log => log.forEach((l, i) => { const next = log[i + 1]; l.restEnd = next?.exId === l.exId && !l.moved ? l.restEnd ?? next.startAt : null; });
 function settle(s, h) {
   h.log.sort((a, b) => a.startAt - b.startAt);
   linkRests(h.log);
@@ -159,7 +170,9 @@ export const editEntry = (state, id, t, patch) => edit(state, s => {
 export const removeEntry = (state, id, t) => edit(state, s => {
   const h = holder(s, id);
   if (!h) return;
+  const moving = h === s.active && phase(s).kind === 'move';
   h.log = h.log.filter(l => l.startAt !== t);
+  if (moving && h.log.length) h.log.at(-1).moved = true; // 換項目途中刪掉一組，仍然不計時
   if (h.log.length) return settle(s, h);
   if (h === s.active) s.active = null; else s.sessions = s.sessions.filter(x => x !== h);
 });
@@ -170,6 +183,13 @@ export const putEntry = (state, was, t) => edit(state, s => {
   if (h) {
     if (h.log.some(x => x.startAt === t)) return;
     l.endAt ??= h.log.find(x => x.startAt > t)?.startAt ?? (h === s.active ? null : t + l.r * 4000);
+    // 刪除時前一組的休息與標記可能跟著變，一併放回
+    for (const x of h.log) {
+      const old = was.log.find(o => o.startAt === x.startAt);
+      if (!old) continue;
+      x.restEnd = old.restEnd ?? x.restEnd;
+      if (old.moved) x.moved = true; else delete x.moved;
+    }
     h.log.push(l);
     settle(s, h);
   } else if (was.endedAt) { s.sessions.push(structuredClone(was)); s.sessions.sort((a, b) => a.startedAt - b.startedAt); }

@@ -57,3 +57,19 @@ test('項目做完後換器材不計時，也不算進休息與訓練時間', ()
   set(T + 9e5, b); s = c.finish(s, T + 1e6).state; const x = s.sessions[0];
   assert.deepEqual(x.log.map(l => l.restEnd), [T + 1e5, null, null]); assert.equal(c.itemStats(x, a).seconds, 130);
   const old = structuredClone(s); old.sessions[0].log[1].restEnd = T + 9e5; assert.equal(c.parseBackup(JSON.stringify(old)).sessions[0].log[1].restEnd, null); });
+
+test('移除項目或刪掉已完成的組都維持不計時；晚按還沒做完不算走路時間', () => { let s = c.addExercise(c.emptyState(), 'A', { sets: [{ w: 10, r: 10 }, { w: 10, r: 10 }] }, T); const id = s.exercises[0].id;
+  s = c.startRest(c.startSet(s, id, T), T + 3e4); assert.equal(c.phase(c.hideExercise(s, id)).kind, 'move');
+  s = c.startRest(c.startSet(s, id, T + 1e5), T + 1.3e5); const cut = c.removeEntry(s, s.active.id, T); assert.equal(c.phase(cut).kind, 'move'); assert.equal(c.nextTarget(cut).exId, id);
+  assert.equal(c.phase(c.addSet(s, id)).kind, 'rest');
+  const late = c.startRest(c.undoRest(s, T + 4e5), T + 4.05e5).active.log.at(-1); assert.equal(late.endAt - late.startAt, 35000);
+  const soon = c.startRest(c.undoRest(s, T + 1.35e5), T + 1.4e5).active.log.at(-1); assert.equal(soon.endAt - soon.startAt, 40000); });
+
+test('換項目途中刪最後一組仍不計時，復原後各組休息不變；回頭補做的空檔不算休息', () => { let s = c.addExercise(c.emptyState(), 'A', {}, T); const id = s.exercises[0].id;
+  for (const at of [T, T + 1e5, T + 2e5]) s = c.startRest(c.startSet(s, id, at), at + 4e4);
+  s = c.startRest(c.undoRest(s, T + 5e5), T + 5.05e5); const was = s.active, t = was.log[2].startAt;
+  for (const x of was.log) { const cut = c.removeEntry(s, was.id, x.startAt); assert.equal(c.phase(cut).kind, 'move'); assert.deepEqual(c.putEntry(cut, was, x.startAt), s); }
+  const fewer = c.removeSet(c.removeEntry(s, was.id, t), id, 2); assert.equal(c.phase(c.removeEntry(fewer, was.id, T)).kind, 'move');
+  const again = c.startRest(c.startSet(c.removeEntry(s, was.id, t), id, T + 9e5), T + 9.3e5); assert.equal(again.active.log[1].restEnd, null);
+  const done = c.finish(again, T + 1e6).state; assert.equal(done.sessions[0].log[1].restEnd, null); assert.equal(done.sessions[0].log[0].restEnd, T + 1e5);
+  assert.deepEqual(c.parseBackup(JSON.stringify(done)), done); });

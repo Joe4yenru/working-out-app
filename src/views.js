@@ -134,10 +134,10 @@ export function dock(state, screen, part) {
     return `<div class="top">${icon(metaOf(ex ?? e).pose)}<h2>${esc(e.name)}</h2><span id="rest-label">做完了</span></div>
     <div class="fix"><div class="cap2"><span>最後一組實際做了</span></div>
       ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
-    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}</small></button>`
+    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${esc(nx.name)}<small class="wide-only">${kgReps(nx.sets[next.index], nx.assist)}</small></button>`
     : more ? `<button class="primary" data-act="part" data-v="">「${part}」做完了，看其他部位</button>`
     : '<button class="primary" data-act="finish">結束訓練，看總結</button>'}
-    <div class="pair">${ex ? `<button data-act="more" data-id="${e.exId}">再加一組</button>` : ''}<button data-act="pick-open">新增項目</button></div>
+    <div class="pair">${ex && !ex.hidden ? `<button data-act="more" data-id="${e.exId}">再加一組</button>` : ''}<button data-act="pick-open">新增項目</button></div>
     <div class="pair"><button data-act="undo">還沒做完</button>${nx || more ? '<button data-act="finish">結束訓練</button>' : ''}</div>`;
   }
   return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
