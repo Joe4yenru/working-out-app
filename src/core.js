@@ -72,12 +72,15 @@ export function removeSet(state, id, index) {
 
 // ---------- 訓練流程 ----------
 // 階段不另外存，由 log 最後一筆推導，重新整理後自然接得回來：
-//   endAt 為 null → 進行中；restEnd 為 null → 休息中
+//   endAt 為 null → 進行中（work）；已結束但這個項目還有組沒做 → 休息中（rest）；整個項目做完 → 換項目（move），不計時
+// 休息只算同一個項目的組與組之間；換到別的項目時 restEnd 留 null
 
 export function phase(state) {
   const entry = state.active?.log.at(-1);
   if (!entry) return { kind: 'none', entry: null };
-  return { kind: entry.endAt === null ? 'work' : 'rest', entry };
+  if (entry.endAt === null) return { kind: 'work', entry };
+  const left = (getExercise(state, entry.exId)?.sets.length ?? 0) - doneCount(state, entry.exId);
+  return { kind: left > 0 ? 'rest' : 'move', entry };
 }
 
 export const doneCount = (state, exId) =>
@@ -92,7 +95,7 @@ export function startSet(state, exId, now) {
   return edit(state, s => {
     s.active ??= { id: newId(now), startedAt: now, log: [] };
     const last = s.active.log.at(-1);
-    if (last) last.restEnd = now;
+    if (last) last.restEnd = last.exId === exId ? now : null;
     s.active.log.push({
       exId, name: ex.name, w: plan.w, r: plan.r, planW: plan.w, planR: plan.r,
       startAt: now, endAt: null, restTarget: ex.rest, restEnd: null, ...(ex.assist && { assist: true }),
@@ -117,7 +120,7 @@ export function startRest(state, now) {
 }
 
 export function undoRest(state) {
-  if (phase(state).kind !== 'rest') return state;
+  if (!['rest', 'move'].includes(phase(state).kind)) return state;
   return edit(state, s => { const l = s.active.log.at(-1); l.endAt = null; delete l.est; });
 }
 
@@ -133,9 +136,11 @@ export function cancelSet(state) {
 // 一次訓練可能在進行中，也可能已存進歷史；一律用訓練 id 加上該組的開始時間來找，另一台裝置刪改後才不會對錯組
 export const holder = (s, id) => (s.active?.id === id ? s.active : s.sessions.find(x => x.id === id));
 export const findEntry = (state, id, t) => holder(state, id)?.log.find(l => l.startAt === t) ?? null;
+// 每組的休息只到同項目的下一組為止
+export const linkRests = log => log.forEach((l, i) => { const next = log[i + 1]; l.restEnd = next?.exId === l.exId ? l.restEnd ?? next.startAt : null; });
 function settle(s, h) {
   h.log.sort((a, b) => a.startAt - b.startAt);
-  h.log.forEach((l, i) => { const next = h.log[i + 1]; l.restEnd = next ? l.restEnd ?? next.startAt : null; });
+  linkRests(h.log);
   if (h !== s.active) h.endedAt = h.log.at(-1).endAt;
 }
 
@@ -143,7 +148,7 @@ export const editEntry = (state, id, t, patch) => edit(state, s => {
   const l = findEntry(s, id, t);
   if (!l) return;
   if (patch.seconds !== undefined && l.endAt !== null) {
-    l.endAt = Math.min(l.startAt + patch.seconds * 1000, l.restEnd ?? Infinity);
+    l.endAt = Math.min(l.startAt + patch.seconds * 1000, l.restEnd ?? holder(s, id).log.find(x => x.startAt > t)?.startAt ?? Infinity);
     delete l.est;
   }
   if (patch.w !== undefined) l.w = patch.w;
@@ -372,5 +377,6 @@ export function parseBackup(text) {
     idOk(x.id) && isNum(x.startedAt) && isNum(x.endedAt) && isStr(x.note)
     && logOk(x.log) && x.log.every(l => l.endAt !== null)), '訓練紀錄');
   ok(d.active === null || (idOk(d.active?.id) && isNum(d.active.startedAt) && logOk(d.active.log)), '進行中訓練');
+  for (const h of [...d.sessions, ...(d.active ? [d.active] : [])]) linkRests(h.log); // 舊紀錄把換項目的時間算成休息，一併更正
   return d;
 }

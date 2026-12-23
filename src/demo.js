@@ -26,8 +26,8 @@ export function demoState(now) {
         log.push({ exId: p.id, name: p.name, w, r, planW: w, planR: r0, startAt: t, endAt, restTarget: p.rest, restEnd });
         t = restEnd;
       }
+      log.at(-1).restEnd = null;
     }
-    log.at(-1).restEnd = null;
     sessions.push({ id: `demo-s${k}`, startedAt, endedAt: log.at(-1).endAt, log, note: '' });
   }
   const last = p => sessions.findLast(s => s.log.some(l => l.exId === p.id));

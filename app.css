@@ -1,9 +1,9 @@
 @font-face { font-family: Plate; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format('woff2'); font-weight: 600; font-display: swap; }
 
-/* 莫蘭迪色：磚紅 = 進行中，灰藍 = 休息，赭黃 = 休息超時。隔著機台一眼就能分辨。 */
+/* 莫蘭迪色：磚紅 = 進行中，灰藍 = 休息，赭黃 = 休息超時，灰綠 = 換項目（不計時）。隔著機台一眼就能分辨。 */
 :root {
   color-scheme: light dark;
-  --red: #96605b; --blue: #5a7084; --yellow: #d6b981; --deep: #33312e;
+  --red: #96605b; --blue: #5a7084; --yellow: #d6b981; --deep: #33312e; --sage: #64705f;
   --bg: light-dark(#f5f4f2, #282828); --soft: light-dark(#e6e3df, #383736); --line: light-dark(#d2cec8, #4c4a48);
   --ink: light-dark(#33312e, #ece9e4); --mute: light-dark(#625e59, #b8b2aa);
   --go: light-dark(#96605b, #a0655f); --alert: light-dark(#8a4843, #e0a8a2);
@@ -65,6 +65,7 @@ ol b { font: 600 20px/1 var(--num); width: 16px; }
 #dock { padding: 14px max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); color: #fff; background: var(--red); display: grid; gap: 10px; transition: background-color .25s; }
 #dock > * { width: 100%; max-width: 608px; margin-inline: auto; }
 #dock.rest { background: var(--blue); }
+#dock.move { background: var(--sage); }
 #dock.over { background: var(--yellow); color: var(--deep); }
 #dock h2 { margin: 0; font-size: 20px; overflow-wrap: anywhere; }
 #dock .top { display: flex; align-items: center; gap: 12px; }
@@ -242,7 +243,7 @@ fieldset :focus-visible + span { outline: 3px solid var(--chart); outline-offset
 dialog:focus { outline: none; }
 dialog .field { margin-bottom: 12px; }
 #sheet-clock { position: sticky; top: -20px; z-index: 2; margin: -20px -16px 16px; padding: 8px 16px; min-height: 40px; color: #fff; background: var(--red); font: 600 20px/1.3 var(--num); }
-#sheet-clock.rest { background: var(--blue); } #sheet-clock.over { background: var(--yellow); color: var(--deep); }
+#sheet-clock.move { background: var(--sage); } #sheet-clock.rest { background: var(--blue); } #sheet-clock.over { background: var(--yellow); color: var(--deep); }
 #sheet-clock:not([hidden]) ~ .pick .stick { top: 20px; }
 @media (max-height: 620px) { #dock output { font-size: 56px; } #dock .top .icon { display: none; } #dock button.primary { min-height: 50px; } #dock { gap: 7px; } }
 

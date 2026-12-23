@@ -49,3 +49,11 @@ test('刪除一組後續練再復原：兩者都在；動作時間不會推動�
   s = work(c.removeEntry(s, was.id, t), T + 1e8 + 2e5); s = c.putEntry(s, was, t); assert.equal(s.active.log.length, 3);
   const e = s.active.log[0].restEnd; s = c.editEntry(c.editEntry(s, was.id, t, { seconds: 500 }), was.id, t, { seconds: 40 }); assert.equal(s.active.log[0].restEnd, e); assert.equal(s.active.log[0].endAt, t + 4e4);
   s = c.finish(c.removeEntry(s, was.id, t), T + 3e8).state; s = c.putEntry(s, was, t); assert.equal(s.active, null); assert.equal(s.sessions.at(-1).log.length, 3); });
+
+test('項目做完後換器材不計時，也不算進休息與訓練時間', () => { let s = c.addExercise(c.emptyState(), 'A', { sets: [{ w: 10, r: 10 }, { w: 10, r: 10 }] }, T); s = c.addExercise(s, 'B', { sets: [{ w: 5, r: 10 }] }, T);
+  const [a, b] = s.exercises.map(e => e.id), set = (at, id) => { s = c.startRest(c.startSet(s, id, at), at + 3e4); };
+  set(T, a); assert.equal(c.phase(s).kind, 'rest'); set(T + 1e5, a); assert.equal(c.phase(s).kind, 'move');
+  assert.equal(c.phase(c.addSet(s, a)).kind, 'rest'); assert.equal(c.phase(c.undoRest(s)).kind, 'work');
+  set(T + 9e5, b); s = c.finish(s, T + 1e6).state; const x = s.sessions[0];
+  assert.deepEqual(x.log.map(l => l.restEnd), [T + 1e5, null, null]); assert.equal(c.itemStats(x, a).seconds, 130);
+  const old = structuredClone(s); old.sessions[0].log[1].restEnd = T + 9e5; assert.equal(c.parseBackup(JSON.stringify(old)).sessions[0].log[1].restEnd, null); });

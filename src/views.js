@@ -116,7 +116,7 @@ export function dock(state, screen, part) {
   const p = c.phase(state);
   if (p.kind === 'none') return '';
   if (screen !== 'train') {
-    return `<button class="mini" data-act="go" data-to="train"><output id="clock">0:00</output><span><b id="rest-label">${p.kind === 'work' ? '進行中' : '休息剩餘'}</b>${esc(p.entry.name)}</span><em>回到訓練</em></button>`;
+    return `<button class="mini" data-act="go" data-to="train"><output id="clock">0:00</output><span><b id="rest-label">${{ work: '進行中', rest: '休息剩餘', move: '換項目' }[p.kind]}</b>${esc(p.entry.name)}</span><em>回到訓練</em></button>`;
   }
   const e = p.entry, ex = c.getExercise(state, e.exId), nth = c.doneCount(state, e.exId);
   const title = `<h2>${esc(e.name)}</h2><span>第 ${nth} 組，共 ${ex?.sets.length ?? nth} 組</span>`;
@@ -124,22 +124,29 @@ export function dock(state, screen, part) {
     return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
       <div class="main"><div><b id="rest-label">進行中</b><output id="clock">0:00</output></div><b>${kgReps(e)}</b></div>
       ${barbell(e.w, ex?.bar)}
-      <button class="primary" data-act="rest">組間休息</button>
+      <button class="primary" data-act="rest">${nth >= (ex?.sets.length ?? 0) ? '完成這個項目' : '組間休息'}</button>
       <div class="pair"><button data-act="cancel">取消這組</button><button data-act="pick-open">新增項目</button><button data-act="finish">做完並結束</button></div>`;
   }
   const next = c.nextTarget(state, inPart(part)), more = part && !next && c.nextTarget(state), nx = next && c.getExercise(state, next.exId);
   const at = `data-t="${e.startAt}" data-s="${state.active.id}"`, was = nx && lastTime(state, nx)?.log[next.index];
+  // 整個項目做完：走去下一台器材的時間不計時，只留下修正與下一步
+  if (p.kind === 'move') {
+    return `<div class="top">${icon(metaOf(ex ?? e).pose)}<h2>${esc(e.name)}</h2><span id="rest-label">做完了</span></div>
+    <div class="fix"><div class="cap2"><span>最後一組實際做了</span></div>
+      ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
+    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}</small></button>`
+    : more ? `<button class="primary" data-act="part" data-v="">「${part}」做完了，看其他部位</button>`
+    : '<button class="primary" data-act="finish">結束訓練，看總結</button>'}
+    <div class="pair">${ex ? `<button data-act="more" data-id="${e.exId}">再加一組</button>` : ''}<button data-act="pick-open">新增項目</button></div>
+    <div class="pair"><button data-act="undo">還沒做完</button>${nx || more ? '<button data-act="finish">結束訓練</button>' : ''}</div>`;
+  }
   return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
     <div class="main"><div><b id="rest-label">休息剩餘</b><output id="clock">0:00</output></div>
       <span class="pair"><button data-act="resttime" data-dir="-1">−15 秒</button><button data-act="resttime" data-dir="1">＋15 秒</button></span></div>
     <div class="fix"><div class="cap2"><span>剛才實際做了</span>${c.canApply(state) ? `<button data-act="apply">剩下的組也改 ${c.num(e.w)} kg</button>` : ''}</div>
       ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
-    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${nx.id === e.exId ? '下一組' : esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}${was ? `<span class="wide-only">，上次 ${short(was)}</span>` : ''}</small></button>
-      <div class="pair"><button data-act="undo">還沒做完</button><button data-act="pick-open">新增項目</button><button data-act="finish">結束訓練</button></div>`
-    : more ? `<button class="primary" data-act="part" data-v="">「${part}」做完了，看其他部位</button>
-      <div class="pair"><button data-act="undo">還沒做完</button><button data-act="pick-open">新增項目</button><button data-act="finish">結束訓練</button></div>`
-    : `<button class="primary" data-act="finish">結束訓練，看總結</button>
-      <div class="pair"><button data-act="undo">還沒做完</button><button data-act="pick-open">新增項目</button><button data-act="more" data-id="${e.exId}">再加一組</button></div>`}`;
+    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${nx.id === e.exId ? '下一組' : esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}${was ? `<span class="wide-only">，上次 ${short(was)}</span>` : ''}</small></button>` : ''}
+    <div class="pair"><button data-act="undo">還沒做完</button><button data-act="pick-open">新增項目</button><button data-act="finish">結束訓練</button></div>`;
 }
 
 // ---------- 主畫面 ----------

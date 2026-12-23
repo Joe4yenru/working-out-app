@@ -87,9 +87,12 @@ let beeped = null;
 function tick() {
   const p = c.phase(state), out = $('clock'), box = $('dock'), top = $('sheet-clock');
   if (top) top.hidden = p.kind === 'none';
-  if (p.kind === 'none' || !out) return;
-  paintClock(p, out, box);
-  if (top) { top.className = box.className; top.textContent = `${$('rest-label')?.textContent ?? '進行中'} ${out.textContent}`; }
+  if (p.kind === 'none') return;
+  if (p.kind === 'move') {
+    box.className = 'move';
+    if (out) out.textContent = '';
+  } else if (out) paintClock(p, out, box);
+  if (top) { top.className = box.className; top.textContent = `${$('rest-label').textContent} ${out?.textContent ?? ''}`; }
 }
 function paintClock(p, out, box) {
   const now = Date.now();

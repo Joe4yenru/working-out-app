@@ -1,7 +1,7 @@
 // 本機與雲端的合併規則。純邏輯，不碰網路，可用 node --test 驗證。
 // 每次訓練一份文件（s-<id>），其餘（項目、規劃、進行中訓練）一份 meta。
 // base 記錄每份文件上次兩邊一致時的雜湊，藉此分辨是哪一邊改過。刪除會留下墓碑，舊裝置才不會把它傳回來。
-import { DEFAULT_PROMPT, emptyState, parseBackup } from './core.js';
+import { DEFAULT_PROMPT, emptyState, linkRests, parseBackup } from './core.js';
 import { removeDemo } from './demo.js';
 import { metaOf } from './catalog.js';
 
@@ -100,7 +100,7 @@ export function reconcile(state, base, remote) {
   if (twin && next[twin] && push.meta) {
     const saved = next[twin].body.log, known = new Set(saved.map(l => l.startAt));
     const log = [...saved.map(l => ({ ...act.log.find(x => x.startAt === l.startAt), ...l })), ...act.log.filter(l => !known.has(l.startAt))].sort((a, b) => a.startAt - b.startAt);
-    log.forEach((l, i) => { l.restEnd = log[i + 1] ? l.restEnd ?? log[i + 1].startAt : null; });
+    linkRests(log);
     next.meta = { body: { ...next.meta.body, active: { ...act, log } } };
     delete next[twin];
     stamp('meta'); stamp(twin);
