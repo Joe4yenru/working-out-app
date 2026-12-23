@@ -106,7 +106,8 @@ function paintClock(p, out, box) {
   const r = c.restClock(state, now), over = r.left === 0;
   box.className = paused ? 'paused' : over ? 'over' : 'rest';
   out.textContent = over ? `+${c.clock(r.over)}` : c.clock(r.left);
-  $('rest-label').textContent = paused ? '休息已暫停' : over ? '休息時間到' : '休息剩餘';
+  out.classList.toggle('long', out.textContent.length > 6); // 破百分鐘時縮小字級，才不會壓到按鈕
+  $('rest-label').textContent = paused ? (ui.small ? '已暫停' : '休息已暫停') : over ? '休息時間到' : '休息剩餘';
   if (paused) return;
   // 剛到點才響；離開很久再回來就不補響
   if (over && beeped !== p.entry.endAt) { beeped = p.entry.endAt; if (r.over < 3) { beep(); navigator.vibrate?.([300, 150, 300]); } }
@@ -229,6 +230,40 @@ function arrived(ex) {
 let switchedAt = 0;
 const stage = () => { const p = c.phase(state); return `${state.active?.id}${state.active?.log.length}${p.kind}${!!state.active?.pausedAt}`; };
 let sizedAt = 0;
+function resize(small) {
+  const box = $('dock'), before = box.offsetHeight;
+  ui.small = small; sizedAt = Date.now(); render();
+  const from = small ? box.offsetHeight / 2 : Math.max(0, box.offsetHeight - before);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) box.animate([{ transform: `translateY(${from}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+}
+
+// 拖曳條：下滑縮小、上滑展開。面板上不是按鈕的地方也能滑，流汗時不必對準那一條
+let drag = null, swallow = false;
+$('dock').addEventListener('pointerdown', e => {
+  swallow = false;
+  if (!e.isPrimary || e.button || ui.screen !== 'train' || (e.target.closest('button, input') && !e.target.closest('.grip, .mini'))) return;
+  drag = { id: e.pointerId, y: e.clientY, dy: 0, on: false, trail: [{ y: e.clientY, t: e.timeStamp }] };
+});
+$('dock').addEventListener('pointermove', e => {
+  if (e.pointerId !== drag?.id) return;
+  drag.dy = e.clientY - drag.y;
+  // 只留最近 0.1 秒，用放手前的速度判斷是不是快滑
+  const since = e.timeStamp - 100, held = drag.trail.findLast(p => p.t < since);
+  drag.trail = [...(held ? [{ y: held.y, t: since }] : []), ...drag.trail.filter(p => p.t >= since), { y: e.clientY, t: e.timeStamp }];
+  if (!drag.on && Math.abs(drag.dy) > 8) { drag.on = true; $('dock').setPointerCapture(e.pointerId); }
+  // 往可以動的方向跟著手指走，反方向不動
+  if (drag.on) $('dock').style.transform = `translateY(${ui.small ? Math.max(-24, Math.min(0, drag.dy)) : Math.max(0, drag.dy)}px)`;
+});
+for (const type of ['pointerup', 'pointercancel']) $('dock').addEventListener(type, e => {
+  if (e.pointerId !== drag?.id) return;
+  const { on, dy, trail } = drag;
+  drag = null;
+  $('dock').style.transform = '';
+  if (!on) return;
+  swallow = true; setTimeout(() => { swallow = false; }, 50); // 滑完那一下不算點擊
+  const go = ui.small ? -dy : dy, speed = (e.clientY - trail[0].y) / Math.max(16, e.timeStamp - trail[0].t), fast = (ui.small ? -speed : speed) > 0.3;
+  if (type === 'pointerup' && (go > 48 || (go > 16 && fast))) resize(!ui.small);
+});
 // 視窗開著時，另一台裝置可能已刪掉正在看的內容
 function missing(d, act) {
   const lost = (d.t && !entry(d)) || (['copy', 'delete', 'resume', 'open', 'note'].includes(act) && !session(d.id));
@@ -257,7 +292,7 @@ const actions = {
     commit(c.setRestTarget(state, from + d.dir * 15));
   },
   pause: () => { unlockAudio(); commit(state.active.pausedAt ? c.unpauseNow(state, Date.now()) : c.pause(state, Date.now())); },
-  size: () => { ui.small = !ui.small; sizedAt = Date.now(); render(); },
+  size: () => resize(!ui.small),
   apply: () => commit(c.applyWeight(state)),
   fix: d => sheet(v.fixSheet(state, d.s, Number(d.t))),
   'fix-delete': d => {
@@ -338,6 +373,7 @@ actions['import-yes'] = () => { $('sheet').close(); commit(incoming); incoming =
 // 瀏覽器要有點擊才准發聲；重新整理或從背景回來後，下一次點擊就重新啟用
 document.addEventListener('click', () => { if (state.active && audio?.state !== 'running') unlockAudio(); }, true);
 document.addEventListener('click', e => {
+  if (swallow) { swallow = false; return; }
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) {
     if (Date.now() - switchedAt < 600 && b.closest('#dock, #sheet, .go')) return;

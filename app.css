@@ -260,8 +260,18 @@ dialog .field { margin-bottom: 12px; }
 .install { border-radius: 0; margin: 0; padding: calc(14px + env(safe-area-inset-top)) 24px 14px; }
 body[data-screen=home] main { flex-direction: column; }
 .notice.gap { margin-top: 12px; } .notice.gap button { width: 100%; }
-#dock .tiny { width: 100%; min-height: 52px; }
-#dock .tiny output { font-size: 44px; } #dock .tiny output:empty { display: none; }
-#dock .tiny b { flex: 1; font-size: 16px; } #dock.work .tiny b, #dock.rest .tiny b, #dock.over .tiny b { opacity: 0; }
-body[data-screen=train] #dock:has(.tiny) { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
-#dock.over .mini { background: none; }
+#dock .tiny { display: flex; align-items: center; gap: 8px; }
+#dock .tiny .mini { flex: 1; min-height: 52px; gap: 10px; }
+#dock .tiny .mini output { font-size: 44px; } #dock .tiny output:empty { display: none; }
+#dock .tiny b { font-size: 16px; white-space: nowrap; } #dock.work .tiny b, #dock.rest .tiny b, #dock.over .tiny b { position: absolute; opacity: 0; pointer-events: none; }
+#dock .tiny > button:not(.mini) { flex: none; min-width: 64px; min-height: 48px; padding: 0 12px; }
+#dock .tiny .step-on { background: #f5f4f2; color: var(--deep); }
+/* 拖曳條：看起來像 iPhone 底部那一條，可按範圍比看到的大 */
+#dock .grip { background: none; width: 100%; max-width: none; min-height: 26px; margin: 0 0 -8px; padding: 0; display: grid; place-items: center; cursor: grab; }
+#dock .grip::before { content: ''; width: 134px; height: 5px; border-radius: 3px; background: currentColor; opacity: .75; }
+body[data-screen=train] #dock { padding-top: 0; touch-action: none; }
+#dock:has(.tiny) { gap: 4px; }
+body[data-screen=train] #dock:has(.tiny) { padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+#dock.over .mini, #dock.over .grip { background: none; }
+@media (max-width: 370px) { #dock.paused .tiny b { position: absolute; opacity: 0; pointer-events: none; } }
+#dock .main output.long { font-size: 56px; } @media (max-width: 370px) { #dock .main output.long { font-size: 40px; } }

@@ -120,16 +120,24 @@ export function dock(state, screen, part, small) {
   if (screen !== 'train') {
     return `<button class="mini" data-act="go" data-to="train"><output id="clock">0:00</output><span><b id="rest-label">${{ work: '進行中', rest: '休息剩餘', move: '換項目' }[p.kind]}</b>${esc(p.entry.name)}</span><em>回到訓練</em></button>`;
   }
-  // 縮小：只留時間，整條都能點開
+  const grip = `<button class="grip" data-act="size" aria-label="${small ? '展開' : '縮小'}計時面板"></button>`;
+  // 縮小：時間、下一步、結束。點時間、點拖曳條或上滑都能展開
   if (small) {
-    return `<button class="mini tiny" data-act="size" aria-label="展開計時面板"><output id="clock"></output><b id="rest-label"></b><em>展開</em></button>`;
+    const done = c.doneCount(state, p.entry.exId) >= (c.getExercise(state, p.entry.exId)?.sets.length ?? 0);
+    const to = c.nextTarget(state, inPart(part));
+    const step = state.active.pausedAt ? ['data-act="pause"', '繼續']
+      : p.kind === 'work' ? ['data-act="rest"', done ? '完成' : '休息']
+      : to ? [`data-act="start" data-id="${to.exId}"`, to.exId === p.entry.exId ? '下一組' : '下一項']
+      : part && c.nextTarget(state) ? ['data-act="part" data-v=""', '其他部位'] : null;
+    return `${grip}<div class="tiny"><button class="mini" data-act="size" aria-label="展開計時面板"><output id="clock"></output><b id="rest-label"></b></button>
+      ${step ? `<button class="step-on" ${step[0]}>${step[1]}</button>` : ''}<button data-act="finish" aria-label="結束訓練">結束</button></div>`;
   }
   const paused = !!state.active.pausedAt, tools = `<span class="tools">${p.kind === 'move' ? '' : `<button data-act="pause">${paused ? '繼續' : '暫停'}</button>`}<button data-act="size">縮小</button></span>`;
   const e = p.entry, ex = c.getExercise(state, e.exId), nth = c.doneCount(state, e.exId);
   const title = `<div><h2>${esc(e.name)}</h2><small>第 ${nth} 組，共 ${ex?.sets.length ?? nth} 組</small></div>${tools}`;
   const go = '<button class="primary" data-act="pause">繼續計時</button>';
   if (p.kind === 'work') {
-    return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
+    return `${grip}<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
       <div class="main"><div><b id="rest-label">進行中</b><output id="clock">0:00</output></div><b>${kgReps(e)}</b></div>
       ${barbell(e.w, ex?.bar)}
       ${paused ? go : `<button class="primary" data-act="rest">${nth >= (ex?.sets.length ?? 0) ? '完成這個項目' : '組間休息'}</button>`}
@@ -139,7 +147,7 @@ export function dock(state, screen, part, small) {
   const at = `data-t="${e.startAt}" data-s="${state.active.id}"`, was = nx && lastTime(state, nx)?.log[next.index];
   // 整個項目做完：走去下一台器材的時間不計時，只留下修正與下一步
   if (p.kind === 'move') {
-    return `<div class="top">${icon(metaOf(ex ?? e).pose)}<div><h2>${esc(e.name)}</h2><small id="rest-label">做完了</small></div>${tools}</div>
+    return `${grip}<div class="top">${icon(metaOf(ex ?? e).pose)}<div><h2>${esc(e.name)}</h2><small id="rest-label">做完了</small></div>${tools}</div>
     <div class="fix"><div class="cap2"><span>最後一組實際做了</span></div>
       ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
     ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${esc(nx.name)}<small class="wide-only">${kgReps(nx.sets[next.index], nx.assist)}</small></button>`
@@ -148,7 +156,7 @@ export function dock(state, screen, part, small) {
     <div class="pair">${ex && !ex.hidden ? `<button data-act="more" data-id="${e.exId}">再加一組</button>` : ''}<button data-act="pick-open">新增項目</button></div>
     <div class="pair"><button data-act="undo">還沒做完</button>${nx || more ? '<button data-act="finish">結束訓練</button>' : ''}</div>`;
   }
-  return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
+  return `${grip}<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
     <div class="main"><div><b id="rest-label">休息剩餘</b><output id="clock">0:00</output></div>
       <span class="pair"><button data-act="resttime" data-dir="-1">−15 秒</button><button data-act="resttime" data-dir="1">＋15 秒</button></span></div>
     <div class="fix"><div class="cap2"><span>剛才實際做了</span>${c.canApply(state) ? `<button data-act="apply">剩下的組也改 ${c.num(e.w)} kg</button>` : ''}</div>
