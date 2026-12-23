@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const loaded = store.load();
 let state = loaded.state, stale = false;
 const thisMonth = () => { const d = new Date(); return [d.getFullYear(), d.getMonth()]; };
-const ui = { screen: 'home', openId: null, part: null, month: thisMonth(), day: null, exId: null, sessionId: null, range: 90, metric: 'load', pickPart: '', table: false, goOn: null };
+const ui = { screen: 'home', openId: null, part: null, month: thisMonth(), day: null, exId: null, sessionId: null, range: 90, metric: 'load', pickPart: '', table: false, goOn: null, small: false };
 let savedScreen = 'home';
 const KEEP = 'liftlog:ui';
 try { const old = JSON.parse(sessionStorage.getItem(KEEP)); savedScreen = old?.screen ?? 'home'; Object.assign(ui, old, { screen: 'home' }); } catch { /* 第一次開啟 */ }
@@ -32,7 +32,7 @@ function render() {
     home: () => v.home(state, now, store.status, { tip: installTip(), backup: store.backupAt() }), train: () => v.train(state, ui, now), history: () => v.history(state, ui, now),
     item: () => v.item(state, ui, now), setup: () => v.settings(state, { backup: store.backupAt(), canSave: store.alone || downloads !== null, status: store.status }),
   }[ui.screen]();
-  $('dock').innerHTML = v.dock(state, ui.screen, ui.part);
+  $('dock').innerHTML = v.dock(state, ui.screen, ui.part, ui.small);
   $('dock').hidden = !state.active || (c.idle(state, now) && ui.goOn !== state.active.id);
   tick();
   drawCharts();
@@ -91,20 +91,23 @@ function tick() {
   if (p.kind === 'move') {
     box.className = 'move';
     if (out) out.textContent = '';
+    if (out && ui.small) $('rest-label').textContent = '換項目';
   } else if (out) paintClock(p, out, box);
   if (top) { top.className = box.className; top.textContent = `${$('rest-label').textContent} ${out?.textContent ?? ''}`; }
 }
 function paintClock(p, out, box) {
-  const now = Date.now();
+  const paused = state.active.pausedAt, now = paused ?? Date.now();
   if (p.kind === 'work') {
-    box.className = 'work';
-    out.textContent = c.clock(Math.max(0, Math.floor((now - p.entry.startAt) / 1000)));
+    box.className = paused ? 'paused' : 'work';
+    $('rest-label').textContent = paused ? '已暫停' : '進行中';
+    out.textContent = c.clock(Math.max(0, Math.floor((now - p.entry.startAt - (p.entry.wp ?? 0)) / 1000)));
     return;
   }
   const r = c.restClock(state, now), over = r.left === 0;
-  box.className = over ? 'over' : 'rest';
+  box.className = paused ? 'paused' : over ? 'over' : 'rest';
   out.textContent = over ? `+${c.clock(r.over)}` : c.clock(r.left);
-  $('rest-label').textContent = over ? '休息時間到' : '休息剩餘';
+  $('rest-label').textContent = paused ? '休息已暫停' : over ? '休息時間到' : '休息剩餘';
+  if (paused) return;
   // 剛到點才響；離開很久再回來就不補響
   if (over && beeped !== p.entry.endAt) { beeped = p.entry.endAt; if (r.over < 3) { beep(); navigator.vibrate?.([300, 150, 300]); } }
   if (!over && beeped === p.entry.endAt) beeped = null;
@@ -199,7 +202,7 @@ function applyNumber(kind, d, value) {
 const currentNumber = (kind, d) =>
   kind === 'rest' ? c.getExercise(state, d.id).rest
   : kind === 'w' || kind === 'r' ? c.getExercise(state, d.id).sets[d.i][kind]
-  : kind === 'fixt' ? Math.round((entry(d).endAt - entry(d).startAt) / 1000) : entry(d)[kind === 'fixw' ? 'w' : 'r'];
+  : kind === 'fixt' ? Math.round(c.workMs(entry(d)) / 1000) : entry(d)[kind === 'fixw' ? 'w' : 'r'];
 const minOf = kind => (['r', 'fixr', 'fixt'].includes(kind) ? 1 : 0);
 const stepNumber = kind => (d, b) => {
   commit(applyNumber(kind, d, Math.max(minOf(kind), Math.round((currentNumber(kind, d) + d.dir * stepOf(kind, d)) * 100) / 100)));
@@ -224,7 +227,8 @@ function arrived(ex) {
   added.ids.push(ex.id);
 }
 let switchedAt = 0;
-const stage = () => { const p = c.phase(state); return `${state.active?.id}${state.active?.log.length}${p.kind}`; };
+const stage = () => { const p = c.phase(state); return `${state.active?.id}${state.active?.log.length}${p.kind}${!!state.active?.pausedAt}`; };
+let sizedAt = 0;
 // 視窗開著時，另一台裝置可能已刪掉正在看的內容
 function missing(d, act) {
   const lost = (d.t && !entry(d)) || (['copy', 'delete', 'resume', 'open', 'note'].includes(act) && !session(d.id));
@@ -252,6 +256,8 @@ const actions = {
     const k = c.restClock(state, Date.now()), from = k.over && d.dir > 0 ? k.elapsed : k.target; // 超時後按＋，從現在再休息 15 秒
     commit(c.setRestTarget(state, from + d.dir * 15));
   },
+  pause: () => { unlockAudio(); commit(state.active.pausedAt ? c.unpauseNow(state, Date.now()) : c.pause(state, Date.now())); },
+  size: () => { ui.small = !ui.small; sizedAt = Date.now(); render(); },
   apply: () => commit(c.applyWeight(state)),
   fix: d => sheet(v.fixSheet(state, d.s, Number(d.t))),
   'fix-delete': d => {
@@ -271,7 +277,7 @@ const actions = {
     latestDay(); go('history');
     sheet(v.sessionSheet(state, s, true, v.needsBackup(state, store.status, store.backupAt(), Date.now())));
   },
-  more: d => commit(c.addSet(state, d.id)),
+  more: d => commit(c.addSet(state, d.id, Date.now())),
   less: d => commit(c.removeSet(state, d.id, c.getExercise(state, d.id).sets.length - 1)),
   up: d => commit(c.moveUp(state, d.id, v.inPart(ui.part))),
   'pick-open': () => { ui.pickPart = ui.part ?? ''; sheet(v.pickSheet(state, ui.pickPart)); },
@@ -329,10 +335,13 @@ const drawPick = () => { $('pick-list').innerHTML = v.pickList(state, ui.pickPar
 let incoming = null;
 actions['import-yes'] = () => { $('sheet').close(); commit(incoming); incoming = null; toast('已還原備份'); };
 
+// 瀏覽器要有點擊才准發聲；重新整理或從背景回來後，下一次點擊就重新啟用
+document.addEventListener('click', () => { if (state.active && audio?.state !== 'running') unlockAudio(); }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (b && !b.disabled) {
     if (Date.now() - switchedAt < 600 && b.closest('#dock, #sheet, .go')) return;
+    if (Date.now() - sizedAt < 500 && (ui.small || b.closest('#dock .pair'))) return; // 縮放後手指底下會換成別的按鈕
     if (missing(b.dataset, b.dataset.act)) return;
     const was = stage(), leaving = b.dataset.act === 'part' && b.closest('#dock'); // 重畫後按鈕就不在頁面上了，要先判斷
     actions[b.dataset.act](b.dataset, b);

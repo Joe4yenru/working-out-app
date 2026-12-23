@@ -73,3 +73,25 @@ test('換項目途中刪最後一組仍不計時，復原後各組休息不變�
   const again = c.startRest(c.startSet(c.removeEntry(s, was.id, t), id, T + 9e5), T + 9.3e5); assert.equal(again.active.log[1].restEnd, null);
   const done = c.finish(again, T + 1e6).state; assert.equal(done.sessions[0].log[1].restEnd, null); assert.equal(done.sessions[0].log[0].restEnd, T + 1e5);
   assert.deepEqual(c.parseBackup(JSON.stringify(done)), done); });
+
+test('暫停：動作與休息都扣掉暫停時間，換階段與結束時會收好', () => { let s = c.addExercise(c.emptyState(), 'A', {}, T); const id = s.exercises[0].id, S = 1000;
+  s = c.startSet(s, id, T); s = c.pause(s, T + 10 * S); assert.equal(c.pause(s, T + 20 * S), s);
+  s = c.unpauseNow(s, T + 310 * S); s = c.startRest(s, T + 330 * S); assert.equal(c.workMs(s.active.log[0]), 30 * S);
+  s = c.pause(s, T + 350 * S); assert.equal(c.restClock(s, T + 9999 * S).elapsed, 20); s = c.startSet(s, id, T + 650 * S);
+  assert.equal(c.restMs(s.active.log[0]), 20 * S); assert.equal(s.active.pausedAt, undefined);
+  s = c.editEntry(s, s.active.id, T, { seconds: 25 }); assert.equal(c.workMs(s.active.log[0]), 25 * S);
+  assert.equal(c.cancelSet(c.pause(s, T + 660 * S)).active.pausedAt, undefined);
+  s = c.pause(s, T + 690 * S); const day = c.finish(s, T + 9e7).state.sessions[0]; assert.equal(day.endedAt, T + 690 * S); assert.equal(day.pausedAt, undefined);
+  assert.equal(c.workMs(day.log[1]), 40 * S); assert.equal(c.itemStats(day, id).seconds, 25 + 25 + 40);
+  assert.deepEqual(c.parseBackup(JSON.stringify(s)), s); });
+test('暫停很久再繼續，不會被當成忘記結束', () => { let s = seed(); const id = s.exercises[0].id; s = c.unpauseNow(c.pause(c.startSet(s, id, T + 1e9), T + 1e9 + 2e4), T + 1e9 + 2e6);
+  s = c.startRest(s, T + 1e9 + 2e6 + 1e4); assert.equal(s.active.log[0].est, undefined); assert.equal(c.workMs(s.active.log[0]), 3e4); });
+
+test('休息暫停過再改長動作時間，休息不會變負；暫停中取消、刪除或結束後復原，暫停都還在', () => { const S = 1000; let s = c.addExercise(c.emptyState(), 'A', {}, T); const id = s.exercises[0].id;
+  s = c.startRest(c.startSet(s, id, T), T + 30 * S); s = c.unpauseNow(c.pause(s, T + 40 * S), T + 340 * S); s = c.startSet(s, id, T + 370 * S);
+  const long = c.editEntry(s, s.active.id, T, { seconds: 500 }).active.log[0]; assert.equal(c.restMs(long), 0); assert.equal(c.workMs(long), 70 * S);
+  s = c.pause(s, T + 390 * S); const t = T + 370 * S; const back = c.putEntry(c.cancelSet(s), s.active, t); assert.equal(back.active.pausedAt, T + 390 * S);
+  s = c.pause(c.startRest(c.unpauseNow(s, T + 700 * S), T + 710 * S), T + 720 * S); assert.equal(c.putEntry(c.removeEntry(s, s.active.id, t), s.active, t).active.pausedAt, T + 720 * S);
+  const f = c.finish(s, T + 1020 * S); assert.equal(c.restClock(c.resume(f.state, f.session.id), T + 1025 * S).elapsed, 15); });
+test('做完項目後隔很久才加一組，空檔不算休息', () => { let s = c.addExercise(c.emptyState(), 'A', { sets: [{ w: 1, r: 1 }] }, T); const id = s.exercises[0].id; s = c.startRest(c.startSet(s, id, T), T + 1e4);
+  assert.equal(c.phase(c.addSet(s, id, T + 2e4)).kind, 'rest'); assert.equal(c.phase(c.addSet(s, id, T + 4e5)).kind, 'move'); });

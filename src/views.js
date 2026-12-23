@@ -61,7 +61,9 @@ function exercise(state, ex, open) {
   const a = `data-id="${ex.id}"`;
   const finished = done - (here ? 1 : 0);
   const pips = ex.sets.map((_, i) => `<i class="${i < finished ? 'done' : here && i === finished ? 'now' : ''}"></i>`).join('');
-  const go = here ? '<span class="state">進行中</span>'
+  // 面板縮小時，也能直接在卡片上結束這一組
+  const go = here ? (state.active.pausedAt ? '<button class="go" data-act="pause">繼續計時</button>'
+    : `<button class="go" data-act="rest">${done >= ex.sets.length ? '完成這個項目' : '組間休息'}</button>`)
     : done >= ex.sets.length ? '<span class="state">做完了</span>'
     : `<button class="go" data-act="start" ${a} ${working ? 'disabled' : ''}>開始第 ${done + 1} 組</button>`;
   const rows = ex.sets.map((s, i) => {
@@ -112,26 +114,32 @@ export function train(state, ui, now) {
     <button class="wide" data-act="pick-open">新增項目</button>`;
 }
 
-export function dock(state, screen, part) {
+export function dock(state, screen, part, small) {
   const p = c.phase(state);
   if (p.kind === 'none') return '';
   if (screen !== 'train') {
     return `<button class="mini" data-act="go" data-to="train"><output id="clock">0:00</output><span><b id="rest-label">${{ work: '進行中', rest: '休息剩餘', move: '換項目' }[p.kind]}</b>${esc(p.entry.name)}</span><em>回到訓練</em></button>`;
   }
+  // 縮小：只留時間，整條都能點開
+  if (small) {
+    return `<button class="mini tiny" data-act="size" aria-label="展開計時面板"><output id="clock"></output><b id="rest-label"></b><em>展開</em></button>`;
+  }
+  const paused = !!state.active.pausedAt, tools = `<span class="tools">${p.kind === 'move' ? '' : `<button data-act="pause">${paused ? '繼續' : '暫停'}</button>`}<button data-act="size">縮小</button></span>`;
   const e = p.entry, ex = c.getExercise(state, e.exId), nth = c.doneCount(state, e.exId);
-  const title = `<h2>${esc(e.name)}</h2><span>第 ${nth} 組，共 ${ex?.sets.length ?? nth} 組</span>`;
+  const title = `<div><h2>${esc(e.name)}</h2><small>第 ${nth} 組，共 ${ex?.sets.length ?? nth} 組</small></div>${tools}`;
+  const go = '<button class="primary" data-act="pause">繼續計時</button>';
   if (p.kind === 'work') {
     return `<div class="top">${icon(metaOf(ex ?? e).pose)}${title}</div>
       <div class="main"><div><b id="rest-label">進行中</b><output id="clock">0:00</output></div><b>${kgReps(e)}</b></div>
       ${barbell(e.w, ex?.bar)}
-      <button class="primary" data-act="rest">${nth >= (ex?.sets.length ?? 0) ? '完成這個項目' : '組間休息'}</button>
+      ${paused ? go : `<button class="primary" data-act="rest">${nth >= (ex?.sets.length ?? 0) ? '完成這個項目' : '組間休息'}</button>`}
       <div class="pair"><button data-act="cancel">取消這組</button><button data-act="pick-open">新增項目</button><button data-act="finish">做完並結束</button></div>`;
   }
   const next = c.nextTarget(state, inPart(part)), more = part && !next && c.nextTarget(state), nx = next && c.getExercise(state, next.exId);
   const at = `data-t="${e.startAt}" data-s="${state.active.id}"`, was = nx && lastTime(state, nx)?.log[next.index];
   // 整個項目做完：走去下一台器材的時間不計時，只留下修正與下一步
   if (p.kind === 'move') {
-    return `<div class="top">${icon(metaOf(ex ?? e).pose)}<h2>${esc(e.name)}</h2><span id="rest-label">做完了</span></div>
+    return `<div class="top">${icon(metaOf(ex ?? e).pose)}<div><h2>${esc(e.name)}</h2><small id="rest-label">做完了</small></div>${tools}</div>
     <div class="fix"><div class="cap2"><span>最後一組實際做了</span></div>
       ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
     ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${esc(nx.name)}<small class="wide-only">${kgReps(nx.sets[next.index], nx.assist)}</small></button>`
@@ -145,7 +153,7 @@ export function dock(state, screen, part) {
       <span class="pair"><button data-act="resttime" data-dir="-1">−15 秒</button><button data-act="resttime" data-dir="1">＋15 秒</button></span></div>
     <div class="fix"><div class="cap2"><span>剛才實際做了</span>${c.canApply(state) ? `<button data-act="apply">剩下的組也改 ${c.num(e.w)} kg</button>` : ''}</div>
       ${stepper('fixw', e.w, '實際重量', at, 'decimal')}<em>kg</em>${stepper('fixr', e.r, '實際次數', at)}<em>下</em></div>
-    ${nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${nx.id === e.exId ? '下一組' : esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}${was ? `<span class="wide-only">，上次 ${short(was)}</span>` : ''}</small></button>` : ''}
+    ${paused ? go : nx ? `<button class="primary" data-act="start" data-id="${nx.id}">開始${nx.id === e.exId ? '下一組' : esc(nx.name)}<small>${kgReps(nx.sets[next.index], nx.assist)}${was ? `<span class="wide-only">，上次 ${short(was)}</span>` : ''}</small></button>` : ''}
     <div class="pair"><button data-act="undo">還沒做完</button><button data-act="pick-open">新增項目</button><button data-act="finish">結束訓練</button></div>`;
 }
 
@@ -280,7 +288,7 @@ export function item(state, ui, now) {
 // 上方一條是整場訓練，標出這個項目在什麼時候做；下方每組一列，長度依實際秒數。
 function timeline(s, log) {
   const span = Math.max(1, s.endedAt - s.startedAt), pct = n => `${(n * 100).toFixed(2)}%`;
-  const sec = l => ({ work: (l.endAt - l.startAt) / 1000, rest: l.restEnd === null ? 0 : (l.restEnd - l.endAt) / 1000 });
+  const sec = l => ({ work: c.workMs(l) / 1000, rest: c.restMs(l) / 1000 });
   const max = Math.max(1, ...log.map(l => sec(l).work + sec(l).rest));
   return `<div class="strip" role="img" aria-label="整場訓練 ${c.hhmm(s.startedAt)} 到 ${c.hhmm(s.endedAt)}，這個項目從 ${c.hhmm(log[0].startAt)} 開始">${s.log.map(l =>
     `<i class="${l.exId === log[0].exId ? 'on' : ''}" style="left:${pct((l.startAt - s.startedAt) / span)};width:${pct((l.endAt - l.startAt) / span)}"></i>`).join('')}</div>
@@ -361,6 +369,6 @@ export function fixSheet(state, sid, t) {
   return `<h2>${esc(nameOf(state, l))}，第 ${nth} 組</h2>
     <div class="field"><span>${l.assist ? '輔助重量' : '重量'}（kg）</span>${stepper('fixw', l.w, '重量', at, 'decimal')}</div>
     <div class="field"><span>次數</span>${stepper('fixr', l.r, '次數', at)}</div>
-    <div class="field"><span>動作時間（秒）</span>${stepper('fixt', Math.round((l.endAt - l.startAt) / 1000), '動作時間', at)}</div>
+    <div class="field"><span>動作時間（秒）</span>${stepper('fixt', Math.round(c.workMs(l) / 1000), '動作時間', at)}</div>
     <div class="pair"><button class="danger" data-act="fix-delete" ${at}>刪除這組</button><button class="primary" data-act="close">完成</button></div>`;
 }

@@ -60,11 +60,12 @@ export const placeNext = (state, id, after = null) => edit(state, s => {
 export const updateSet = (state, id, index, patch) =>
   edit(state, s => Object.assign(getExercise(s, id).sets[index], patch));
 
-export const addSet = (state, id) => edit(state, s => {
+export const addSet = (state, id, now = 0) => edit(state, s => {
   const { sets } = getExercise(s, id);
   sets.push({ ...(sets.at(-1) ?? { w: 20, r: 10 }) });
   const l = s.active?.log.at(-1);
-  if (l?.exId === id) delete l.moved;
+  // 剛做完就加一組：接著倒數；已經離開超過休息時間：維持不計時
+  if (l?.exId === id && !(now - l.endAt > l.restTarget * 1000)) delete l.moved;
 });
 
 export function removeSet(state, id, index) {
@@ -86,6 +87,21 @@ export function phase(state) {
   return { kind: more && !entry.moved ? 'rest' : 'move', entry };
 }
 
+// ---------- 暫停 ----------
+// 暫停中：active.pausedAt。繼續時把暫停長度累加到最後一組：動作中記在 wp，休息中記在 rp。實際時刻不動，只在算長度時扣掉
+export const workMs = l => l.endAt - l.startAt - (l.wp ?? 0);
+export const restMs = l => (l.restEnd === null ? 0 : Math.max(0, l.restEnd - l.endAt - (l.rp ?? 0)));
+const unpause = (s, now) => {
+  const at = s.active?.pausedAt;
+  if (!at) return;
+  const l = s.active.log.at(-1), key = l.endAt === null ? 'wp' : 'rp';
+  l[key] = (l[key] ?? 0) + Math.max(0, now - at);
+  delete s.active.pausedAt;
+};
+export const pause = (state, now) => (['work', 'rest'].includes(phase(state).kind) && !state.active.pausedAt
+  ? edit(state, s => { s.active.pausedAt = now; }) : state);
+export const unpauseNow = (state, now) => (state.active?.pausedAt ? edit(state, s => unpause(s, now)) : state);
+
 export const doneCount = (state, exId) =>
   state.active?.log.filter(l => l.exId === exId).length ?? 0;
 
@@ -96,6 +112,7 @@ export function startSet(state, exId, now) {
   const plan = ex?.sets[index];
   if (!plan) return state;
   return edit(state, s => {
+    unpause(s, now);
     s.active ??= { id: newId(now), startedAt: now, log: [] };
     const last = s.active.log.at(-1);
     if (last) last.restEnd = last.exId === exId && !last.moved ? now : null;
@@ -109,17 +126,18 @@ export function startSet(state, exId, now) {
 // 忘了按結束的組：超過 15 分鐘就不採計實際時間，改以每下 4 秒估計，並標記 est
 export const FORGOT = 15 * 60000;
 function close(entry, now) {
-  const forgot = now - entry.startAt > FORGOT;
+  const forgot = now - entry.startAt - (entry.wp ?? 0) > FORGOT;
   entry.endAt = forgot ? entry.startAt + entry.r * 4000 : now;
-  if (forgot) entry.est = true;
+  if (forgot) { entry.est = true; delete entry.wp; }
 }
-export const lastEvent = state => { const l = state.active?.log.at(-1); return l ? l.endAt ?? l.startAt : null; };
+export const lastEvent = state => { const l = state.active?.log.at(-1); return l ? Math.max(l.endAt ?? l.startAt, state.active.pausedAt ?? 0) : null; };
 
 export const idle = (state, now) => !!state.active && now - lastEvent(state) > 3 * 3600000;
 
 export function startRest(state, now) {
   if (phase(state).kind !== 'work') return state;
-  return edit(state, s => { 
+  return edit(state, s => {
+    unpause(s, now);
     const l = s.active.log.at(-1);
     close(l, now);
     if (doneCount(s, l.exId) >= (getExercise(s, l.exId)?.sets.length ?? 0)) l.moved = true; // 項目做完了；之後刪掉其中一組也不會跳回休息倒數
@@ -130,7 +148,9 @@ export function startRest(state, now) {
 export function undoRest(state, now) {
   if (!['rest', 'move'].includes(phase(state).kind)) return state;
   return edit(state, s => { const l = s.active.log.at(-1); 
-    if (now - l.endAt > 15000) l.startAt += now - l.endAt;
+    unpause(s, now);
+    if (now - l.endAt > 15000) l.startAt += now - l.endAt; else if (l.rp) l.wp = (l.wp ?? 0) + l.rp;
+    delete l.rp;
     l.endAt = null; delete l.est; delete l.moved;
   });
 }
@@ -139,6 +159,7 @@ export function cancelSet(state) {
   if (phase(state).kind !== 'work') return state;
   return edit(state, s => {
     s.active.log.pop();
+    delete s.active.pausedAt;
     const last = s.active.log.at(-1);
     if (last) last.restEnd = null; else s.active = null;
   });
@@ -159,7 +180,7 @@ export const editEntry = (state, id, t, patch) => edit(state, s => {
   const l = findEntry(s, id, t);
   if (!l) return;
   if (patch.seconds !== undefined && l.endAt !== null) {
-    l.endAt = Math.min(l.startAt + patch.seconds * 1000, l.restEnd ?? holder(s, id).log.find(x => x.startAt > t)?.startAt ?? Infinity);
+    l.endAt = Math.min(l.startAt + patch.seconds * 1000 + (l.wp ?? 0), l.restEnd !== null ? l.restEnd - (l.rp ?? 0) : holder(s, id).log.find(x => x.startAt > t)?.startAt ?? Infinity);
     delete l.est;
   }
   if (patch.w !== undefined) l.w = patch.w;
@@ -171,6 +192,7 @@ export const removeEntry = (state, id, t) => edit(state, s => {
   const h = holder(s, id);
   if (!h) return;
   const moving = h === s.active && phase(s).kind === 'move';
+  if (h === s.active && h.log.at(-1).startAt === t) delete h.pausedAt;
   h.log = h.log.filter(l => l.startAt !== t);
   if (moving && h.log.length) h.log.at(-1).moved = true; // 換項目途中刪掉一組，仍然不計時
   if (h.log.length) return settle(s, h);
@@ -192,6 +214,7 @@ export const putEntry = (state, was, t) => edit(state, s => {
     }
     h.log.push(l);
     settle(s, h);
+    if (h === s.active && was.pausedAt && was.log.at(-1).startAt === t && h.log.at(-1) === l) h.pausedAt = was.pausedAt;
   } else if (was.endedAt) { s.sessions.push(structuredClone(was)); s.sessions.sort((a, b) => a.startedAt - b.startedAt); }
   else if (!s.active) s.active = structuredClone(was);
 });
@@ -214,7 +237,7 @@ export const setRestTarget = (state, seconds) => edit(state, s => {
 
 export function restClock(state, now) {
   const { entry } = phase(state);
-  const elapsed = Math.max(0, Math.floor((now - entry.endAt) / 1000));
+  const elapsed = Math.max(0, Math.floor(((state.active.pausedAt ?? now) - entry.endAt - (entry.rp ?? 0)) / 1000));
   const target = entry.restTarget;
   return { left: Math.max(0, target - elapsed), over: Math.max(0, elapsed - target), elapsed, target };
 }
@@ -232,7 +255,8 @@ export function finish(state, now, note = '') {
   if (!state.active) return { state, session: null };
   const next = edit(state, s => {
     const last = s.active.log.at(-1);
-    if (last.endAt === null) close(last, now);
+    if (last.endAt === null) close(last, s.active.pausedAt ?? now); // 暫停著就結束：算到按暫停那一刻
+    unpause(s, now); // 接回訓練時，暫停的時間才不會變成超時
     last.restEnd = null;
     s.sessions = s.sessions.filter(x => x.id !== s.active.id);
     s.sessions.push({ ...s.active, endedAt: last.endAt, note: note.trim() || s.active.note || '' });
@@ -274,7 +298,7 @@ const statsOf = log => ({
   sets: log.length,
   reps: log.reduce((n, l) => n + l.r, 0),
   volume: log.reduce((n, l) => n + (l.assist ? 0 : l.w * l.r), 0),
-  seconds: Math.round(log.reduce((n, l) => n + ((l.restEnd ?? l.endAt) - l.startAt), 0) / 1000),
+  seconds: Math.round(log.reduce((n, l) => n + workMs(l) + restMs(l), 0) / 1000),
   best: Math.max(0, ...log.map(l => (l.assist ? null : e1rm(l.w, l.r)) ?? 0)) || null,
 });
 
@@ -340,9 +364,9 @@ const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '±') + num(Math.abs(n));
 function setLine(l, i) {
   const missed = l.w !== l.planW ? `（目標 ${load(l.planW, l.assist)} × ${l.planR} 下）`
     : l.r !== l.planR ? `（目標 ${l.planR} 下）` : '';
-  const parts = [`${i + 1}. ${load(l.w, l.assist)} × ${l.r} 下${missed}`, `用時 ${l.est ? '約 ' : ''}${Math.round((l.endAt - l.startAt) / 1000)} 秒`];
+  const parts = [`${i + 1}. ${load(l.w, l.assist)} × ${l.r} 下${missed}`, `用時 ${l.est ? '約 ' : ''}${Math.round(workMs(l) / 1000)} 秒`];
   if (l.restEnd !== null) {
-    parts.push(`休息 ${Math.round((l.restEnd - l.endAt) / 1000)} 秒（目標 ${l.restTarget} 秒）`);
+    parts.push(`休息 ${Math.round(restMs(l) / 1000)} 秒（目標 ${l.restTarget} 秒）`);
   }
   return parts.join('，');
 }
@@ -386,7 +410,7 @@ export function parseBackup(text) {
   const idOk = v => isStr(v) && /^[\w-]+$/.test(v);
   const logOk = log => Array.isArray(log) && log.length > 0 && log.every(l =>
     idOk(l.exId) && isStr(l.name) && [l.w, l.r, l.planW, l.planR, l.startAt, l.restTarget].every(isNum)
-    && time(l.endAt) && time(l.restEnd));
+    && time(l.endAt) && time(l.restEnd) && [l.wp, l.rp].every(v => v === undefined || isNum(v)));
   ok(d && d.schema === SCHEMA, '版本');
   ok(isStr(d.prompt), '設定');
   ok(Array.isArray(d.exercises) && d.exercises.every(e =>
@@ -396,7 +420,7 @@ export function parseBackup(text) {
   ok(Array.isArray(d.sessions) && d.sessions.every(x =>
     idOk(x.id) && isNum(x.startedAt) && isNum(x.endedAt) && isStr(x.note)
     && logOk(x.log) && x.log.every(l => l.endAt !== null)), '訓練紀錄');
-  ok(d.active === null || (idOk(d.active?.id) && isNum(d.active.startedAt) && logOk(d.active.log)), '進行中訓練');
+  ok(d.active === null || (idOk(d.active?.id) && isNum(d.active.startedAt) && [undefined, 'number'].includes(d.active.pausedAt === undefined ? undefined : typeof d.active.pausedAt) && logOk(d.active.log)), '進行中訓練');
   for (const h of [...d.sessions, ...(d.active ? [d.active] : [])]) linkRests(h.log); // 舊紀錄把換項目的時間算成休息，一併更正
   return d;
 }
